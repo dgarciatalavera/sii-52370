@@ -40,9 +40,10 @@ public:
 	int puntos1;
 	int puntos2;
 	
-	int fd_fifo;
-	
-	DatosMemCompartida *datos_mem;
+private:
+    int fd_fifo_estado;            // FIFO para recibir coordenadas del servidor
+    int fd_fifo_teclas;            // FIFO para enviar teclas al servidor
+    DatosMemCompartida *datos_mem; // Memoria compartida para el bot
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

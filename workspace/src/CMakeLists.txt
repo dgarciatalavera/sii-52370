@@ -1,14 +1,19 @@
 INCLUDE_DIRECTORIES("${PROJECT_INCLUDE_DIR}")
 
-SET(COMMON_SRCS 
-	Mundo.cpp 
+find_package(Threads REQUIRED)
+
+SET(COMMON_SRCS
 	Esfera.cpp
 	Plano.cpp
 	Raqueta.cpp
 	Vector2D.cpp)
 				
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ..)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/..)
 
-ADD_EXECUTABLE(tenis tenis.cpp ${COMMON_SRCS})
+ADD_EXECUTABLE(servidor servidor.cpp MundoServidor.cpp ${COMMON_SRCS})
+TARGET_LINK_LIBRARIES(servidor glut GL GLU Threads::Threads)
 
-TARGET_LINK_LIBRARIES(tenis glut GL GLU)
+ADD_EXECUTABLE(cliente cliente.cpp MundoCliente.cpp ${COMMON_SRCS})
+TARGET_LINK_LIBRARIES(cliente glut GL GLU)
+
+

@@ -5,6 +5,7 @@ include_directories(include)
 
 SET(PROJECT_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/include)
 SET(PROJECT_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/..)
 
 ADD_SUBDIRECTORY("${PROJECT_SOURCE_DIR}")
 add_executable(logger src/logger.cpp)

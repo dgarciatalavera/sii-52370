@@ -2,7 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoServidor.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -23,8 +23,10 @@
 
 CMundo::CMundo()
 {
-        datos_mem = NULL;
-	Init();
+       fd_fifo = -1;
+       fd_fifo_estado = -1;
+       fd_fifo_teclas = -1;
+       Init();
 }
 
 CMundo::~CMundo()
@@ -33,8 +35,12 @@ CMundo::~CMundo()
         close(fd_fifo);
     }
     
-    if (datos_mem != NULL  && datos_mem != MAP_FAILED){
-        munmap(datos_mem,sizeof(DatosMemCompartida)); //Desproyectar regio n
+    if (fd_fifo_estado != -1) {
+        close(fd_fifo_estado);
+        unlink("/tmp/fifo_estado");
+    }
+    if (fd_fifo_teclas != -1) {
+        close(fd_fifo_teclas);
     }
 }
 
@@ -129,25 +135,6 @@ void CMundo::OnDraw()
 
 void CMundo::OnTimer(int value)
 {	
-        // Comunicación con el Bot
-        if (datos_mem != NULL) {
-        //Actualiza la posición de la esfera y la raqueta
-            datos_mem->esfera = esfera;
-            datos_mem->raqueta1 = jugador1;
-
-          //Aplica la velocidad a jugador1 (izq) segun la orden del bot
-            if (datos_mem->accion == 1) {
-                jugador1.velocidad.y = 4.0f;  // Subir
-            } else if (datos_mem->accion == -1) {
-                jugador1.velocidad.y = -4.0f; // Bajar
-            } else {
-                jugador1.velocidad.y = 0.0f;  // Parar
-            }
-        }
-        
-        
-        
-        
         char buffer[256];
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
@@ -162,6 +149,7 @@ void CMundo::OnTimer(int value)
 
 	jugador1.Rebota(esfera);
 	jugador2.Rebota(esfera);
+	
 	if(fondo_izq.Rebota(esfera))
 	{
 		esfera.centro.x=0;
@@ -177,15 +165,21 @@ void CMundo::OnTimer(int value)
 		if (fd_fifo != -1) {
                   snprintf(buffer, sizeof(buffer), "Jugador 2 marca 1 punto, lleva un total de %d puntos.\n", puntos2);
                   write(fd_fifo, buffer, strlen(buffer));
-                  fsync(fd_fifo);
                 }
                 
                 if (puntos2 >= 3) {
                     if (fd_fifo != -1) {
-                        close(fd_fifo); // Cierre explícito de la FIFO antes de salir
+                      close(fd_fifo);
                     }
-                    exit(0); // Finaliza la ejecución del juego
-                }
+                    if (fd_fifo_estado != -1) {
+                      close(fd_fifo_estado);
+                      unlink("/tmp/fifo_estado");
+                    }
+                    if (fd_fifo_teclas != -1) {
+                      close(fd_fifo_teclas);
+                   }
+                  exit(0);
+            }
 	}
 
 	if(fondo_dcho.Rebota(esfera))
@@ -199,7 +193,6 @@ void CMundo::OnTimer(int value)
 		if (fd_fifo != -1) {
                   snprintf(buffer, sizeof(buffer), "Jugador 1 marca 1 punto, lleva un total de %d puntos.\n", puntos1);
                   write(fd_fifo, buffer, strlen(buffer));
-                  fsync(fd_fifo);
                 }
                 
                 // Comprobación de fin de partida
@@ -207,9 +200,27 @@ void CMundo::OnTimer(int value)
                     if (fd_fifo != -1) {
                         close(fd_fifo); // Cierre explícito de la FIFO antes de salir
                     }
+                    if (fd_fifo_estado != -1) {
+                      close(fd_fifo_estado);
+                      unlink("/tmp/fifo_estado");
+                    }
+                    if (fd_fifo_teclas != -1) {
+                       close(fd_fifo_teclas);
+                    }
                 exit(0); // Finaliza la ejecución del juego
                 }
 	}
+	
+	// Envío de coordenadas actuales al cliente mediante FIFO
+    if (fd_fifo_estado != -1) {
+        char cad[200];
+        sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+                esfera.centro.x, esfera.centro.y,
+                jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
+                jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
+                puntos1, puntos2);
+        write(fd_fifo_estado, cad, sizeof(cad));
+    }
 
 }
 
@@ -258,6 +269,8 @@ void CMundo::Init()
 	jugador2.x1=6;jugador2.y1=-1;
 	jugador2.x2=6;jugador2.y2=1;
 	
+	esfera.velocidad.x = 3;
+	esfera.velocidad.y = 3;
 	
 	//Puntos FIFO
 	puntos1 = 0;
@@ -271,32 +284,36 @@ void CMundo::Init()
 		fflush(stdout);
 	}
 	
-	
-	
-	//Crea o abre el fichero /tmp/mem_tenis 
-	int fd_mem = open("/tmp/mem_tenis",O_CREAT | O_RDWR,0666);
-	if (fd_mem != -1) {
-	  //Dimensiona el fichero al tamaño exacto de la estructura de datos
-	    ftruncate(fd_mem, sizeof(DatosMemCompartida));
-	    
-	    //Proyecta en memoria
-	    datos_mem = (DatosMemCompartida *) mmap(
-	        NULL,
-	        sizeof(DatosMemCompartida),
-	        PROT_READ | PROT_WRITE,
-	        MAP_SHARED,
-	        fd_mem,
-	        0
-	    );
-	    if (datos_mem == MAP_FAILED) {
-		perror("ERROR: Fallo en mmap en CMundo::Init");
-		datos_mem = NULL;
-	    } else {
-		// Inicializar la acción en 0, parado
-		datos_mem->accion = 0;
-	    }
-	    close(fd_mem);
-	}else {
-	    perror("Error: No se puede crear /tmp/mem_tenis");
-	}
+	// 2. Crear y abrir FIFO de estado (Servidor -> Cliente)
+    mkfifo("/tmp/fifo_estado", 0666);
+    fd_fifo_estado = open("/tmp/fifo_estado", O_WRONLY);
+
+    // 3. Abrir FIFO de teclas (Cliente -> Servidor) y lanzar hilo receptor
+    mkfifo("/tmp/fifo_teclas", 0666);
+    fd_fifo_teclas = open("/tmp/fifo_teclas", O_RDONLY);
+
+    pthread_create(&thid1, NULL, hilo_comandos, this);
+}
+
+void* hilo_comandos(void* d)
+{
+    CMundo* p = (CMundo*) d;
+    p->RecibeComandosJugador();
+    return NULL;
+}
+
+void CMundo::RecibeComandosJugador()
+{
+    while (1) {
+        usleep(10);
+        char cad[100];
+        if (read(fd_fifo_teclas, cad, sizeof(cad)) > 0) {
+            unsigned char key;
+            sscanf(cad, "%c", &key);
+            if (key == 's') jugador1.velocidad.y = -4;
+            if (key == 'w') jugador1.velocidad.y = 4;
+            if (key == 'l') jugador2.velocidad.y = -4;
+            if (key == 'o') jugador2.velocidad.y = 4;
+        }
+    }
 }
